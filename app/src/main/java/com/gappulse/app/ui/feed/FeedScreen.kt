@@ -35,6 +35,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -78,6 +81,12 @@ fun FeedScreen(
     val clipboard = LocalClipboardManager.current
     val pagerState = rememberPagerState(pageCount = { state.items?.size ?: 0 })
 
+    // Which card is open in the full-screen detail page (survives rotation).
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    val openSignal = openId?.let { id ->
+        state.items?.firstNotNullOfOrNull { (it as? FeedItem.SignalCard)?.signal?.takeIf { s -> s.id == id } }
+    }
+
     // One-shot effects: snackbars and scroll commands.
     LaunchedEffect(vm) {
         vm.effects.collect { effect ->
@@ -115,6 +124,7 @@ fun FeedScreen(
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         FeedHeader(
             state = state,
@@ -171,7 +181,7 @@ fun FeedScreen(
                                 vm.onIntent(FeedIntent.SaveGap(item.signal))
                                 advance(page)
                             },
-                            onOpen = { runCatching { uriHandler.openUri(item.signal.url) } },
+                            onOpen = { openId = item.signal.id },
                         )
                         is FeedItem.RemixCard -> RemixCardView(
                             remix = item.remix,
@@ -197,6 +207,30 @@ fun FeedScreen(
         }
     }
 
+    // Full-screen "read more" page on top of the feed.
+    if (openSignal != null) {
+        SignalDetail(
+            signal = openSignal,
+            onClose = { openId = null },
+            onReadFull = { runCatching { uriHandler.openUri(openSignal.url) } },
+            onSkip = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                vm.onIntent(FeedIntent.Skip(openSignal))
+                openId = null
+                advance(pagerState.currentPage)
+            },
+            onPredict = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                vm.onIntent(FeedIntent.OpenPredict(openSignal))
+            },
+            onGap = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                vm.onIntent(FeedIntent.SaveGap(openSignal))
+            },
+        )
+    }
+    }
+
     state.predictDraft?.let { draft ->
         PredictDialog(
             draft = draft,
@@ -205,6 +239,7 @@ fun FeedScreen(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 val page = pagerState.currentPage
                 vm.onIntent(FeedIntent.ConfirmPredict(horizon))
+                openId = null
                 advance(page)
             },
             onDismiss = { vm.onIntent(FeedIntent.DismissPredict) },

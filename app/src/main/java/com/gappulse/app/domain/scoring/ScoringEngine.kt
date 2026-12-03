@@ -42,6 +42,8 @@ class ScoringEngine(private val clock: () -> Long = { System.currentTimeMillis()
             dedupKey = dedupKey(raw),
             category = category,
             hook = TextUtils.clip(title, 90),
+            summary = summarize(title, body),
+            body = TextUtils.clip(body, 2500),
             gapClue = TextUtils.clip(gap.sentence, 150),
             hypothesis = TextUtils.clip(hypothesis(category, topic, gap.cue), 120),
             twist = TextUtils.clip(twist(category, topic), 140),
@@ -53,6 +55,25 @@ class ScoringEngine(private val clock: () -> Long = { System.currentTimeMillis()
             score = score,
             simhash = SimHash.of(title),
         )
+    }
+
+    /**
+     * Inshorts-style summary: whole leading sentences until ~45-70 words.
+     * Extractive only, so it never invents facts.
+     */
+    fun summarize(title: String, body: String, targetWords: Int = 45, maxWords: Int = 70): String {
+        val out = StringBuilder()
+        var words = 0
+        for (sentence in TextUtils.sentences(body)) {
+            if (sentence.equals(title, ignoreCase = true)) continue
+            val count = sentence.split(' ').size
+            if (words > 0 && words + count > maxWords) break
+            if (out.isNotEmpty()) out.append(' ')
+            out.append(sentence)
+            words += count
+            if (words >= targetWords) break
+        }
+        return TextUtils.clip(out.toString(), 480)
     }
 
     fun velocity(engagement: Int, publishedAtMillis: Long): Int {

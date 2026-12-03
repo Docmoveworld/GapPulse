@@ -27,6 +27,17 @@ android {
     }
 
     signingConfigs {
+        // Fixed debug key (app/debug.keystore, standard "android" passwords) so every
+        // CI build is signed the same way and updates install over the old version.
+        getByName("debug") {
+            val fixed = file("debug.keystore")
+            if (fixed.exists()) {
+                storeFile = fixed
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         if (keystoreProps.getProperty("storeFile") != null) {
             create("release") {
                 storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
@@ -94,6 +105,9 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+
+    // Card header images (memory + disk cache, so pictures still show offline once loaded)
+    implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")

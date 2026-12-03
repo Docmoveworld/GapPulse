@@ -18,7 +18,11 @@ object FeedParser {
         val link: String,
         val published: Long?,
         val categories: List<String>,
+        /** Header image from media:content / media:thumbnail / enclosure / first <img>. https only. */
+        val image: String? = null,
     )
+
+    private val IMG_SRC = Regex("""<img[^>]+src=["'](https://[^"']+)["']""", RegexOption.IGNORE_CASE)
 
     fun parse(xml: String): List<Entry> {
         val parser = Xml.newPullParser()
@@ -33,6 +37,8 @@ object FeedParser {
         var link = ""
         var published = ""
         var updated = ""
+        var image: String? = null
+        var content = ""
         val categories = ArrayList<String>()
 
         var event = parser.eventType
@@ -42,12 +48,29 @@ object FeedParser {
                 if (name == "item" || name == "entry") {
                     inItem = true
                     id = ""; title = ""; summary = ""; link = ""; published = ""; updated = ""
+                    image = null; content = ""
                     categories.clear()
                 } else if (inItem) {
                     when (name) {
                         "title" -> title = text(parser)
                         "summary", "description" -> if (summary.isBlank()) summary = text(parser)
-                        "content:encoded", "content" -> if (summary.isBlank()) summary = text(parser)
+                        "content:encoded", "content" -> {
+                            content = text(parser)
+                            if (summary.isBlank()) summary = content
+                        }
+                        "media:content", "media:thumbnail" -> {
+                            val url = parser.getAttributeValue(null, "url")
+                            val type = parser.getAttributeValue(null, "type").orEmpty()
+                            val isMedia = type.startsWith("video") || type.startsWith("audio")
+                            if (image == null && url != null && url.startsWith("https://") && !isMedia) image = url
+                        }
+                        "enclosure" -> {
+                            val url = parser.getAttributeValue(null, "url")
+                            val type = parser.getAttributeValue(null, "type").orEmpty()
+                            if (image == null && url != null && url.startsWith("https://") && type.startsWith("image")) {
+                                image = url
+                            }
+                        }
                         "id", "guid" -> id = text(parser)
                         "link" -> {
                             val href = parser.getAttributeValue(null, "href")
@@ -79,6 +102,9 @@ object FeedParser {
                             link = link.ifBlank { id },
                             published = parseDate(published.ifBlank { updated }),
                             categories = categories.toList(),
+                            image = image
+                                ?: IMG_SRC.find(summary)?.groupValues?.get(1)
+                                ?: IMG_SRC.find(content)?.groupValues?.get(1),
                         )
                     }
                 }

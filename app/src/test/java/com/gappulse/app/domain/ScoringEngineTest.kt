@@ -111,6 +111,17 @@ class ScoringEngineTest {
     }
 
     @Test
+    fun summary_takesWholeLeadingSentencesUpToAboutSixtyWords() {
+        val sentence = "This sentence has exactly ten words in it for testing."
+        val body = List(10) { sentence }.joinToString(" ")
+        val summary = engine.summarize("Title", body)
+        val words = summary.split(' ').size
+        assertTrue(words in 40..70)
+        assertTrue(summary.endsWith("testing."))
+        assertEquals("", engine.summarize("Title", ""))
+    }
+
+    @Test
     fun sector_isTaggedFromKeywords() {
         assertEquals("Chips", SectorExtractor.extract("new gpu interconnect for training", emptyList()))
         assertEquals("Robotics", SectorExtractor.extract("humanoid robot hands", emptyList()))

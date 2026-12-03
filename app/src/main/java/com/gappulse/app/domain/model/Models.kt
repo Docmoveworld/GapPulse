@@ -89,6 +89,8 @@ data class RawSignal(
     /** Stars, points, comments... 0 when the source has no engagement metric. */
     val engagement: Int,
     val publishedAtMillis: Long,
+    /** Header picture for the card (https only). null = gradient header. */
+    val imageUrl: String? = null,
 )
 
 /** Output of the scoring engine, ready to persist. */
@@ -97,6 +99,10 @@ data class ScoredSignal(
     val dedupKey: String,
     val category: Category,
     val hook: String,
+    /** Inshorts-style ~60-word extractive summary. */
+    val summary: String,
+    /** Longer cleaned text for the detail page. */
+    val body: String,
     val gapClue: String,
     val hypothesis: String,
     val twist: String,
@@ -114,7 +120,13 @@ data class Signal(
     val source: String,
     val kind: SourceKind,
     val category: Category,
+    /** Full original title (the detail page). */
+    val title: String,
+    /** Short title for the card. */
     val hook: String,
+    val summary: String,
+    val body: String,
+    val imageUrl: String?,
     val gapClue: String,
     val hypothesis: String,
     /** The "12-Month Gap Twist", revealed on tap. */

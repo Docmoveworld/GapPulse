@@ -1,5 +1,6 @@
 package com.gappulse.app.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -29,6 +30,9 @@ data class SignalEntity(
     val category: String,
     val title: String,
     val hook: String,
+    @ColumnInfo(defaultValue = "") val summary: String,
+    @ColumnInfo(defaultValue = "") val body: String,
+    val imageUrl: String?,
     val gapClue: String,
     val hypothesis: String,
     val twist: String,
@@ -97,7 +101,11 @@ fun SignalEntity.toDomain() = Signal(
     source = source,
     kind = safeEnum(kind, SourceKind.NEWS),
     category = safeEnum(category, Category.AI_CODE),
+    title = title,
     hook = hook,
+    summary = summary,
+    body = body,
+    imageUrl = imageUrl,
     gapClue = gapClue,
     hypothesis = hypothesis,
     twist = twist,
@@ -120,6 +128,9 @@ fun ScoredSignal.toEntity(fetchedAt: Long) = SignalEntity(
     category = category.name,
     title = raw.title,
     hook = hook,
+    summary = summary,
+    body = body,
+    imageUrl = raw.imageUrl?.takeIf { it.startsWith("https://") },
     gapClue = gapClue,
     hypothesis = hypothesis,
     twist = twist,

@@ -86,6 +86,7 @@ class ArxivSource(private val http: HttpClient) : SignalSource {
                 tags = e.categories,
                 engagement = 0,
                 publishedAtMillis = e.published ?: System.currentTimeMillis(),
+                imageUrl = e.image,
             )
         }
     }
@@ -144,6 +145,7 @@ class GitHubSource(private val http: HttpClient) : SignalSource {
                     listOfNotNull(o.str("language").ifBlank { null }),
                 engagement = o.optInt("stargazers_count", 0),
                 publishedAtMillis = FeedParser.parseDate(o.str("created_at")) ?: System.currentTimeMillis(),
+                imageUrl = githubCard(fullName),
             )
         }
     }
@@ -168,9 +170,14 @@ class GitHubSource(private val http: HttpClient) : SignalSource {
                 tags = (o.optJSONArray("labels")?.objects()?.map { it.str("name") } ?: emptyList()) + "issue",
                 engagement = reactions + o.optInt("comments", 0),
                 publishedAtMillis = FeedParser.parseDate(o.str("created_at")) ?: System.currentTimeMillis(),
+                imageUrl = githubCard(htmlUrl.substringAfter("github.com/")),
             )
         }
     }
+
+    /** GitHub's free auto-generated social preview card for a repo / issue path. */
+    private fun githubCard(path: String): String? =
+        if (path.isBlank()) null else "https://opengraph.githubassets.com/1/$path"
 
     /** Latest release of a watched repo (1 call). */
     private suspend fun latestRelease(repo: String): List<RawSignal> {
@@ -190,6 +197,7 @@ class GitHubSource(private val http: HttpClient) : SignalSource {
                 tags = listOf("release", repo),
                 engagement = 0,
                 publishedAtMillis = FeedParser.parseDate(r.str("published_at")) ?: System.currentTimeMillis(),
+                imageUrl = githubCard(repo),
             )
         }
     }
@@ -279,12 +287,24 @@ class HackerNewsSource(private val http: HttpClient) : SignalSource {
             val title = o.str("title")
             if (id.isBlank() || title.isBlank()) return@mapNotNull null
             val itemUrl = "https://news.ycombinator.com/item?id=$id"
+            val linkUrl = o.str("url")
+            val domain = if (linkUrl.isBlank()) "" else runCatching {
+                java.net.URL(linkUrl).host.removePrefix("www.")
+            }.getOrDefault("")
+            val points = o.optInt("points", 0)
+            val comments = o.optInt("num_comments", 0)
+            val storyText = TextUtils.stripHtml(o.str("story_text"))
             RawSignal(
                 source = "hn",
                 kind = SourceKind.FORUM,
                 sourceId = id,
                 title = title,
-                rawText = TextUtils.stripHtml(o.str("story_text")),
+                // Link posts carry no text: describe the discussion so the card still has a summary.
+                rawText = storyText.ifBlank {
+                    "Trending on Hacker News" + (if (domain.isNotBlank()) " (link to $domain)" else "") +
+                        " with $points points and $comments comments. " +
+                        "Open the full story to read the article and what builders are saying about it."
+                },
                 url = o.str("url").ifBlank { itemUrl },
                 tags = o.optJSONArray("_tags")?.strings()?.filterNot { it.startsWith("author_") || it.startsWith("story_") }
                     ?: emptyList(),
@@ -312,7 +332,12 @@ class LobstersSource(private val http: HttpClient) : SignalSource {
                 kind = SourceKind.FORUM,
                 sourceId = id,
                 title = title,
-                rawText = TextUtils.stripHtml(o.str("description")),
+                rawText = TextUtils.stripHtml(o.str("description")).ifBlank {
+                    val tags = o.optJSONArray("tags")?.strings()?.joinToString(", ").orEmpty()
+                    "Hot on Lobsters" + (if (tags.isNotBlank()) " in $tags" else "") +
+                        " with ${o.optInt("score", 0)} votes and ${o.optInt("comment_count", 0)} comments. " +
+                        "Open the full story to read it and the discussion."
+                },
                 url = o.str("url").ifBlank { o.str("short_id_url") },
                 tags = o.optJSONArray("tags")?.strings() ?: emptyList(),
                 engagement = o.optInt("score", 0) + o.optInt("comment_count", 0) / 2,
@@ -405,6 +430,7 @@ class RssSource(
                 tags = e.categories.take(6),
                 engagement = 0,
                 publishedAtMillis = e.published ?: System.currentTimeMillis(),
+                imageUrl = e.image,
             )
         }
     }
