@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="gp_background">#111318</color>
-    <color name="gp_teal">#2DD4BF</color>
+    <color name="gp_background">#000000</color>
+    <color name="gp_teal">#1D9BF0</color>
 
     <!-- Window theme only; all real styling happens in Compose (ui/theme). -->
     <style name="Theme.GapPulse" parent="android:Theme.Material.NoActionBar">

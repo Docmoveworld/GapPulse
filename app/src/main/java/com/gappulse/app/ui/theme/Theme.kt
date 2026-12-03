@@ -14,63 +14,76 @@ import com.gappulse.app.domain.model.ContrastMode
 import com.gappulse.app.domain.model.ReadingMode
 
 /**
- * Warm Obsidian + low-glare accents.
- * Semantic accents: amber = gaps & funding, teal = quantum-AI & bets,
- * coral = urgent bottlenecks / patents / defense, indigo = AI/code, forums & mashups.
+ * Monochrome design system, X (Twitter) "Lights out" style.
+ *
+ * Rules:
+ *  - Black canvas, near-white text, grey hairlines. No coloured surfaces, no coloured buttons.
+ *  - One accent (blue) for links, active tabs, focus and the AI badge.
+ *  - Colour otherwise appears only as small category dots and success/danger states.
+ *  - Primary action = white pill with black text. Secondary = outlined pill. Tertiary = text only.
  */
 @Immutable
 data class GapColors(
     val canvas: Color,
-    val card: Color,
-    val cardRaised: Color,
+    /** Card / list surface. Same as canvas in the black theme; separation comes from hairlines. */
+    val surface: Color,
+    /** Raised surfaces: dialogs, inputs, placeholders, pressed states. */
+    val raised: Color,
     val border: Color,
+    val borderStrong: Color,
     val text: Color,
     val textMuted: Color,
-    val amber: Color,
-    val teal: Color,
-    val coral: Color,
-    val indigo: Color,
+    val accent: Color,
+    val success: Color,
+    val danger: Color,
+    val warning: Color,
+    /** Fill of the primary (white) button. */
+    val primary: Color,
+    val onPrimary: Color,
     val onAccent: Color,
 )
 
-/** CALM: the base low-glare palette. */
-val CalmColors = GapColors(
-    canvas = Color(0xFF111318),
-    card = Color(0xFF181C24),
-    cardRaised = Color(0xFF202530),
-    border = Color(0xFF28303F),
-    text = Color(0xFFF1F5F9),
-    textMuted = Color(0xFF94A3B8),
-    amber = Color(0xFFFBBF24),
-    teal = Color(0xFF2DD4BF),
-    coral = Color(0xFFFB7185),
-    indigo = Color(0xFF818CF8),
-    onAccent = Color(0xFF111318),
+/** Standard: true black with soft white text, the X default dark look. */
+val StandardColors = GapColors(
+    canvas = Color(0xFF000000),
+    surface = Color(0xFF000000),
+    raised = Color(0xFF16181C),
+    border = Color(0xFF2F3336),
+    borderStrong = Color(0xFF536471),
+    text = Color(0xFFE7E9EA),
+    textMuted = Color(0xFF71767B),
+    accent = Color(0xFF1D9BF0),
+    success = Color(0xFF00BA7C),
+    danger = Color(0xFFF4212E),
+    warning = Color(0xFFFFD400),
+    primary = Color(0xFFEFF3F4),
+    onPrimary = Color(0xFF0F1419),
+    onAccent = Color(0xFFFFFFFF),
 )
 
-/** HIGH: darker canvas, brighter secondary text and accents, stronger borders. Still no pure white. */
-val HighColors = GapColors(
-    canvas = Color(0xFF0B0D11),
-    card = Color(0xFF161A22),
-    cardRaised = Color(0xFF222837),
-    border = Color(0xFF3B4559),
-    text = Color(0xFFF8FAFC),
-    textMuted = Color(0xFFCBD5E1),
-    amber = Color(0xFFFCD34D),
-    teal = Color(0xFF5EEAD4),
-    coral = Color(0xFFFDA4AF),
-    indigo = Color(0xFFA5B4FC),
-    onAccent = Color(0xFF0B0D11),
+/** High contrast: brighter text and stronger hairlines for bright light. */
+val HighContrastColors = StandardColors.copy(
+    raised = Color(0xFF1C1F23),
+    border = Color(0xFF45494D),
+    borderStrong = Color(0xFF8B98A5),
+    text = Color(0xFFF7F9F9),
+    textMuted = Color(0xFFA7B1BA),
+    primary = Color(0xFFFFFFFF),
 )
 
-fun GapColors.accentFor(category: Category): Color = when (category) {
-    Category.QUANTUM_AI -> teal
-    Category.AI_CODE, Category.CUSTOMER_AI, Category.FORUM -> indigo
-    Category.DEFENSE_AI, Category.PATENT -> coral
-    Category.MARKET, Category.STARTUP_GAP -> amber
+/** Small category dot colour. The only place categories get colour. */
+fun GapColors.dotFor(category: Category): Color = when (category) {
+    Category.QUANTUM_AI -> Color(0xFF7856FF)
+    Category.AI_CODE -> accent
+    Category.CUSTOMER_AI -> Color(0xFF1DA1F2)
+    Category.DEFENSE_AI -> danger
+    Category.MARKET -> success
+    Category.PATENT -> Color(0xFFF91880)
+    Category.FORUM -> Color(0xFFFF7A00)
+    Category.STARTUP_GAP -> warning
 }
 
-val LocalGapColors = staticCompositionLocalOf { CalmColors }
+val LocalGapColors = staticCompositionLocalOf { StandardColors }
 val LocalReadingMode = staticCompositionLocalOf { ReadingMode.SCANNABLE }
 
 object GapTheme {
@@ -86,28 +99,28 @@ fun GapPulseTheme(
     reading: ReadingMode,
     content: @Composable () -> Unit,
 ) {
-    val c = if (contrast == ContrastMode.HIGH) HighColors else CalmColors
+    val c = if (contrast == ContrastMode.HIGH) HighContrastColors else StandardColors
     val scheme = darkColorScheme(
-        primary = c.teal,
-        onPrimary = c.onAccent,
-        secondary = c.indigo,
+        primary = c.primary,
+        onPrimary = c.onPrimary,
+        secondary = c.accent,
         onSecondary = c.onAccent,
-        tertiary = c.amber,
+        tertiary = c.accent,
         onTertiary = c.onAccent,
         background = c.canvas,
         onBackground = c.text,
-        surface = c.card,
+        surface = c.surface,
         onSurface = c.text,
-        surfaceVariant = c.cardRaised,
+        surfaceVariant = c.raised,
         onSurfaceVariant = c.textMuted,
         surfaceContainerLowest = c.canvas,
-        surfaceContainerLow = c.card,
-        surfaceContainer = c.card,
-        surfaceContainerHigh = c.cardRaised,
-        surfaceContainerHighest = c.cardRaised,
+        surfaceContainerLow = c.canvas,
+        surfaceContainer = c.canvas,
+        surfaceContainerHigh = c.raised,
+        surfaceContainerHighest = c.raised,
         outline = c.border,
         outlineVariant = c.border,
-        error = c.coral,
+        error = c.danger,
         onError = c.onAccent,
     )
     CompositionLocalProvider(

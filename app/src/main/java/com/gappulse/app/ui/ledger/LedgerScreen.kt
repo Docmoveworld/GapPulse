@@ -1,7 +1,5 @@
 package com.gappulse.app.ui.ledger
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,72 +12,63 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gappulse.app.domain.model.LedgerStats
 import com.gappulse.app.domain.model.Outcome
 import com.gappulse.app.domain.model.Prediction
-import com.gappulse.app.ui.components.BigActionButton
+import com.gappulse.app.ui.components.ButtonKind
+import com.gappulse.app.ui.components.Caption
 import com.gappulse.app.ui.components.CenterMessage
-import com.gappulse.app.ui.components.Pill
-import com.gappulse.app.ui.components.SectionLabel
+import com.gappulse.app.ui.components.Hairline
+import com.gappulse.app.ui.components.PillButton
 import com.gappulse.app.ui.theme.GapTheme
 
 @Composable
 fun LedgerScreen(vm: LedgerViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val colors = GapTheme.colors
+    val c = GapTheme.colors
     val haptics = LocalHapticFeedback.current
 
     Column(Modifier.fillMaxSize()) {
-        Text(
-            "Prediction Ledger",
-            color = colors.text,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Black,
-            modifier = Modifier.padding(start = 18.dp, top = 12.dp, bottom = 10.dp),
-        )
-        StatsRow(state.stats)
-        Spacer(Modifier.height(12.dp))
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp)) {
+            Text("Predictions", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(10.dp))
+            StatsLine(state.stats)
+        }
+        Hairline()
 
         val active = state.active
         when {
-            active == null -> CenterMessage("Loading bets…", "")
+            active == null -> CenterMessage("Loading", "")
             active.isEmpty() && state.resolved.isEmpty() -> CenterMessage(
-                title = "No bets yet",
-                body = "Tap PREDICT on any signal and pick 3M, 6M or 1Y. Come back to call HIT or MISS and train your instincts.",
+                title = "No predictions yet",
+                body = "Tap Predict on any post and pick 3M, 6M or 1Y. Come back to call it, and watch your hit rate.",
             )
             else -> LazyColumn(
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                item { SectionLabel("ACTIVE BETS · ${active.size}", Modifier.padding(start = 4.dp, top = 4.dp)) }
+                item { ListHeading("Active", active.size) }
                 if (active.isEmpty()) {
-                    item {
-                        Text(
-                            "Nothing open. Go place a bet.",
-                            color = colors.textMuted,
-                            fontSize = 14.sp,
-                            modifier = Modifier.padding(4.dp),
-                        )
-                    }
+                    item { Caption("Nothing open right now.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
                 }
                 items(active, key = { it.id }) { p ->
-                    ActiveBetCard(
+                    ActiveRow(
                         p = p,
                         onHit = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -91,118 +80,106 @@ fun LedgerScreen(vm: LedgerViewModel) {
                         },
                         onExtend = { vm.onIntent(LedgerIntent.Extend(p.id)) },
                     )
+                    Hairline()
                 }
                 if (state.resolved.isNotEmpty()) {
-                    item { SectionLabel("RESOLVED · ${state.resolved.size}", Modifier.padding(start = 4.dp, top = 12.dp)) }
-                    items(state.resolved, key = { "r${it.id}" }) { p -> ResolvedRow(p) }
+                    item { ListHeading("Resolved", state.resolved.size) }
+                    items(state.resolved, key = { "r${it.id}" }) { p ->
+                        ResolvedRow(p)
+                        Hairline()
+                    }
                 }
             }
         }
     }
 }
 
+/** Profile-style stats: bold number, muted label. */
 @Composable
-private fun StatsRow(stats: LedgerStats) {
-    val colors = GapTheme.colors
+private fun StatsLine(stats: LedgerStats) {
+    val c = GapTheme.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Stat(stats.hitRatePercent?.let { "$it%" } ?: "–", "hit rate", c.text)
+        Stat("${stats.open}", "active", c.text)
+        Stat("${stats.hits}", "hits", c.text)
+        Stat("${stats.misses}", "misses", c.text)
+        if (stats.overdue > 0) Stat("${stats.overdue}", "due", c.danger)
+    }
+}
+
+@Composable
+private fun Stat(value: String, label: String, valueColor: Color) {
+    val c = GapTheme.colors
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = valueColor, fontWeight = FontWeight.Bold)) { append(value) }
+            withStyle(SpanStyle(color = c.textMuted)) { append(" $label") }
+        },
+        fontSize = 15.sp,
+    )
+}
+
+@Composable
+private fun ListHeading(title: String, count: Int) {
+    val c = GapTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
     ) {
-        StatTile(
-            label = "HIT RATE",
-            value = stats.hitRatePercent?.let { "$it%" } ?: "–",
-            sub = if (stats.resolved == 0) "no calls yet" else "${stats.hits} of ${stats.resolved}",
-            color = colors.teal,
-            modifier = Modifier.weight(1.3f),
-        )
-        StatTile(
-            label = "ACTIVE",
-            value = stats.open.toString(),
-            sub = if (stats.overdue > 0) "${stats.overdue} due" else "on the clock",
-            color = if (stats.overdue > 0) colors.coral else colors.text,
-            modifier = Modifier.weight(1f),
-        )
-        StatTile(
-            label = "RESOLVED",
-            value = stats.resolved.toString(),
-            sub = "${stats.hits} hit · ${stats.misses} miss",
-            color = colors.text,
-            modifier = Modifier.weight(1f),
-        )
+        Text(title, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.width(8.dp))
+        Text("$count", color = c.textMuted, fontSize = 15.sp)
     }
 }
 
 @Composable
-private fun StatTile(label: String, value: String, sub: String, color: Color, modifier: Modifier) {
-    val colors = GapTheme.colors
-    val shape = RoundedCornerShape(18.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(colors.card)
-            .border(1.dp, colors.border, shape)
-            .padding(12.dp),
-    ) {
-        SectionLabel(label)
-        Spacer(Modifier.height(4.dp))
-        Text(value, color = color, fontSize = 28.sp, fontWeight = FontWeight.Black, maxLines = 1)
-        Text(sub, color = colors.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun ActiveBetCard(p: Prediction, onHit: () -> Unit, onMiss: () -> Unit, onExtend: () -> Unit) {
-    val colors = GapTheme.colors
-    val shape = RoundedCornerShape(22.dp)
+private fun ActiveRow(p: Prediction, onHit: () -> Unit, onMiss: () -> Unit, onExtend: () -> Unit) {
+    val c = GapTheme.colors
     val daysLeft = ((p.dueAt - System.currentTimeMillis()) / 86_400_000L).toInt()
-    val overdue = daysLeft < 0
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.card)
-            .border(1.dp, if (overdue) colors.coral.copy(alpha = 0.6f) else colors.border, shape)
-            .padding(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Pill(p.horizon.label, colors.teal)
-            Pill(
-                when {
-                    overdue -> "DUE · call it"
-                    daysLeft == 0 -> "due today"
-                    else -> "${daysLeft}d left"
-                },
-                if (overdue || daysLeft == 0) colors.coral else colors.textMuted,
+    val due = when {
+        daysLeft < 0 -> "Due · time to call it"
+        daysLeft == 0 -> "Due today"
+        else -> "$daysLeft days left"
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(p.horizon.label, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(
+                " · $due" + if (p.extendCount > 0) " · extended ${p.extendCount}×" else "",
+                color = if (daysLeft <= 0) c.danger else c.textMuted,
+                fontSize = 13.sp,
             )
-            if (p.extendCount > 0) Pill("extended x${p.extendCount}", colors.textMuted)
         }
-        Spacer(Modifier.height(10.dp))
-        Text(p.claim, color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 23.sp, maxLines = 3)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(p.claim, color = c.text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, maxLines = 3)
+        Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            BigActionButton("HIT", colors.teal, colors.onAccent, Modifier.weight(1f), 52, onClick = onHit)
-            BigActionButton("MISS", colors.cardRaised, colors.coral, Modifier.weight(1f), 52, onClick = onMiss)
-            BigActionButton("EXTEND", colors.cardRaised, colors.indigo, Modifier.weight(1.2f), 52, onClick = onExtend)
+            PillButton("Hit", ButtonKind.Primary, Modifier.weight(1f), 40, onClick = onHit)
+            PillButton("Miss", ButtonKind.Outline, Modifier.weight(1f), 40, onClick = onMiss)
+            PillButton("Extend", ButtonKind.Ghost, Modifier.weight(1f), 40, onClick = onExtend)
         }
     }
 }
 
 @Composable
 private fun ResolvedRow(p: Prediction) {
-    val colors = GapTheme.colors
+    val c = GapTheme.colors
     val hit = p.outcome == Outcome.HIT
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.card)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (hit) "✓" else "✗", color = if (hit) colors.teal else colors.coral, fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text(if (hit) "✓" else "✕", color = if (hit) c.success else c.danger, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(12.dp))
-        Text(p.claim, color = colors.textMuted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(
+            p.claim,
+            color = c.text,
+            fontSize = 15.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         Spacer(Modifier.width(8.dp))
-        Text(p.horizon.label, color = colors.textMuted, fontSize = 12.sp)
+        Text(p.horizon.label, color = c.textMuted, fontSize = 13.sp)
     }
 }

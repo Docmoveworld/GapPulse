@@ -4,7 +4,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -39,32 +37,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.gappulse.app.domain.model.Category
 import com.gappulse.app.domain.model.ReadingMode
 import com.gappulse.app.domain.model.Remix
 import com.gappulse.app.domain.model.Signal
 import com.gappulse.app.domain.model.SignalStatus
 import com.gappulse.app.ui.components.AnchoredText
-import com.gappulse.app.ui.components.BigActionButton
+import com.gappulse.app.ui.components.Avatar
+import com.gappulse.app.ui.components.ButtonKind
 import com.gappulse.app.ui.components.LinkText
-import com.gappulse.app.ui.components.Pill
+import com.gappulse.app.ui.components.PillButton
+import com.gappulse.app.ui.components.Tag
+import com.gappulse.app.ui.components.TagRow
 import com.gappulse.app.ui.components.ageLabel
 import com.gappulse.app.ui.components.sourceLabel
+import com.gappulse.app.ui.components.sourceMonogram
 import com.gappulse.app.ui.theme.GapTheme
-import com.gappulse.app.ui.theme.accentFor
+import com.gappulse.app.ui.theme.dotFor
 
-private val CardShape = RoundedCornerShape(26.dp)
+private val CardShape = RoundedCornerShape(20.dp)
+private val MediaShape = RoundedCornerShape(16.dp)
 
 private val SLIDE_NAMES = listOf("The story", "The gap", "12-month twist")
 
 /**
- * Inshorts-style card:
- *  - picture header (or a colour header when the source has no picture)
- *  - headline + source line
- *  - 3 slides you swipe left/right through: THE STORY · THE GAP · 12-MONTH TWIST
- *  - tap anywhere on the text to open the full detail page
- *  - three big thumb buttons
- * Swiping up/down still moves to the next card.
+ * A signal as an X-style post, one per screen:
+ *  avatar + source + time · bold headline · picture (only if the source has one)
+ *  · 3 swipeable slides (story / gap / twist) · quiet metrics row · Skip / Predict / Save gap.
+ * Tap the headline, picture or text to open the full page.
  */
 @Composable
 fun SignalCardView(
@@ -74,253 +73,265 @@ fun SignalCardView(
     onPredict: () -> Unit,
     onGap: () -> Unit,
 ) {
-    val colors = GapTheme.colors
-    val scannable = GapTheme.reading == ReadingMode.SCANNABLE
-    val accent = colors.accentFor(signal.category)
+    val c = GapTheme.colors
+    val comfy = GapTheme.reading == ReadingMode.SCANNABLE
     val slides = rememberPagerState(pageCount = { SLIDE_NAMES.size })
+    val hasImage = signal.imageUrl != null
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .clip(CardShape)
-            .background(colors.card)
-            .border(1.dp, colors.border, CardShape),
+            .background(c.surface)
+            .border(1.dp, c.border, CardShape)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        SignalHeader(
-            signal = signal,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(if (scannable) 0.34f else 0.27f)
-                .clickable(onClick = onOpen),
+        PostHeader(signal)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            signal.hook,
+            color = c.text,
+            fontSize = if (comfy) 21.sp else 18.sp,
+            lineHeight = if (comfy) 27.sp else 23.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clickable(onClick = onOpen),
         )
+        Spacer(Modifier.height(12.dp))
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(if (scannable) 0.66f else 0.73f)
-                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 14.dp),
-        ) {
-            Text(
-                signal.hook,
-                color = colors.text,
-                fontSize = if (scannable) 22.sp else 19.sp,
-                lineHeight = if (scannable) 28.sp else 24.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(onClick = onOpen),
+        if (hasImage) {
+            SignalMedia(
+                signal,
+                Modifier
+                    .fillMaxWidth()
+                    .weight(0.42f)
+                    .clickable(onClick = onOpen),
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                metaLine(signal),
-                color = colors.textMuted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
+        }
 
-            HorizontalPager(
-                state = slides,
-                pageSpacing = 16.dp,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            ) { page ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(onClick = onOpen),
-                ) {
-                    when (page) {
-                        0 -> StorySlide(signal, accent, scannable)
-                        1 -> GapSlide(signal, scannable)
-                        else -> TwistSlide(signal)
-                    }
+        HorizontalPager(
+            state = slides,
+            pageSpacing = 20.dp,
+            modifier = Modifier.fillMaxWidth().weight(if (hasImage) 0.58f else 1f),
+        ) { page ->
+            Column(Modifier.fillMaxSize().clickable(onClick = onOpen)) {
+                when (page) {
+                    0 -> StorySlide(signal, comfy)
+                    1 -> GapSlide(signal, comfy)
+                    else -> TwistSlide(signal, comfy)
                 }
             }
+        }
 
-            SlideIndicator(current = slides.currentPage, accent = accent)
-            Spacer(Modifier.height(10.dp))
+        SlideIndicator(current = slides.currentPage)
+        MetricsRow(signal)
+        Spacer(Modifier.height(10.dp))
 
-            val buttonHeight = if (scannable) 60 else 54
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                BigActionButton("SKIP", colors.cardRaised, colors.textMuted, Modifier.weight(1f), buttonHeight, onClick = onSkip)
-                BigActionButton("PREDICT", colors.teal, colors.onAccent, Modifier.weight(1.3f), buttonHeight, onClick = onPredict)
-                BigActionButton("GAP!", colors.amber, colors.onAccent, Modifier.weight(1.1f), buttonHeight, onClick = onGap)
-            }
+        val h = if (comfy) 48 else 44
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            PillButton("Skip", ButtonKind.Ghost, Modifier.weight(0.9f), h, onClick = onSkip)
+            PillButton("Predict", ButtonKind.Outline, Modifier.weight(1.1f), h, onClick = onPredict)
+            PillButton("Save gap", ButtonKind.Primary, Modifier.weight(1.2f), h, onClick = onGap)
         }
     }
 }
 
-private fun metaLine(signal: Signal): String {
-    val parts = mutableListOf(sourceLabel(signal.source), ageLabel(signal.publishedAt), "⚡ ${signal.velocity}")
-    statusText(signal.status)?.let { parts += it }
-    return parts.joinToString(" · ")
+/** Avatar · Source · time, with the category and AI badge underneath, like a post header. */
+@Composable
+fun PostHeader(signal: Signal) {
+    val c = GapTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Avatar(sourceMonogram(signal.source), c.dotFor(signal.category))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    sourceLabel(signal.source),
+                    color = c.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(
+                    " · ${ageLabel(signal.publishedAt)}",
+                    color = c.textMuted,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                listOfNotNull(signal.category.label.lowercase().replaceFirstChar { it.uppercase() }, signal.sector)
+                    .joinToString(" · "),
+                color = c.textMuted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (signal.aiEnriched) Tag("✨ AI", textColor = c.accent)
+    }
+}
+
+/** Rounded media like an X post photo. Only rendered when the source supplied an image. */
+@Composable
+fun SignalMedia(signal: Signal, modifier: Modifier = Modifier) {
+    val c = GapTheme.colors
+    Box(
+        modifier = modifier
+            .clip(MediaShape)
+            .background(c.raised)
+            .border(1.dp, c.border, MediaShape),
+    ) {
+        AsyncImage(
+            model = signal.imageUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize(),
+        )
+    }
 }
 
 @Composable
-private fun SlideLabel(text: String, color: Color) {
-    Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-    Spacer(Modifier.height(6.dp))
+private fun SlideLabel(text: String, color: Color = GapTheme.colors.textMuted) {
+    Text(text, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(4.dp))
 }
 
 @Composable
-private fun StorySlide(signal: Signal, accent: Color, scannable: Boolean) {
-    val colors = GapTheme.colors
-    SlideLabel("THE STORY", accent)
+private fun StorySlide(signal: Signal, comfy: Boolean) {
+    val c = GapTheme.colors
+    SlideLabel("The story")
     AnchoredText(
         text = signal.summary.ifBlank { signal.body }.ifBlank { signal.gapClue },
-        color = colors.text.copy(alpha = 0.88f),
-        anchorColor = colors.text,
-        style = TextStyle(
-            fontSize = if (scannable) 16.sp else 15.sp,
-            lineHeight = if (scannable) 24.sp else 21.sp,
-        ),
-        maxLines = if (scannable) 7 else 9,
-        anchor = scannable,
+        color = c.text,
+        style = TextStyle(fontSize = if (comfy) 16.sp else 15.sp, lineHeight = if (comfy) 23.sp else 20.sp),
+        maxLines = if (comfy) 8 else 10,
+        anchor = comfy,
     )
 }
 
 @Composable
-private fun GapSlide(signal: Signal, scannable: Boolean) {
-    val colors = GapTheme.colors
+private fun GapSlide(signal: Signal, comfy: Boolean) {
+    val c = GapTheme.colors
     val urgent = signal.gapScore >= 70
-    SlideLabel(if (urgent) "THE GAP · URGENT BOTTLENECK" else "THE GAP", if (urgent) colors.coral else colors.amber)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SlideLabel("The gap")
+        if (urgent) {
+            Spacer(Modifier.width(8.dp))
+            Text("Urgent", color = c.danger, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
     Text(
         signal.gapClue,
-        color = colors.text,
-        fontSize = if (scannable) 17.sp else 15.sp,
-        lineHeight = if (scannable) 24.sp else 21.sp,
-        fontWeight = FontWeight.SemiBold,
+        color = c.text,
+        fontSize = if (comfy) 16.sp else 15.sp,
+        lineHeight = if (comfy) 23.sp else 20.sp,
+        fontWeight = FontWeight.Medium,
         maxLines = 4,
         overflow = TextOverflow.Ellipsis,
     )
-    Spacer(Modifier.height(12.dp))
-    SlideLabel("STARTUP ANGLE", colors.amber)
+    Spacer(Modifier.height(14.dp))
+    SlideLabel("Startup angle")
     Text(
         signal.hypothesis,
-        color = colors.amber,
-        fontSize = if (scannable) 15.sp else 14.sp,
-        lineHeight = 21.sp,
+        color = c.text,
+        fontSize = if (comfy) 16.sp else 15.sp,
+        lineHeight = if (comfy) 23.sp else 20.sp,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
     )
+    if (signal.fundingTag != null) {
+        Spacer(Modifier.height(12.dp))
+        TagRow { Tag(signal.fundingTag, dot = c.success, textColor = c.text) }
+    }
 }
 
 @Composable
-private fun TwistSlide(signal: Signal) {
-    val colors = GapTheme.colors
+private fun TwistSlide(signal: Signal, comfy: Boolean) {
+    val c = GapTheme.colors
     var revealed by rememberSaveable(signal.id) { mutableStateOf(false) }
-    SlideLabel("12-MONTH GAP TWIST", colors.indigo)
+    SlideLabel("12-month twist")
     Text(
-        "Where does the opportunity move if this trend keeps going?",
-        color = colors.textMuted,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        "Where does the opportunity move if this trend holds?",
+        color = c.text,
+        fontSize = if (comfy) 16.sp else 15.sp,
+        lineHeight = if (comfy) 23.sp else 20.sp,
     )
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(12.dp))
     TwistReveal(
         revealed = revealed,
-        label = "Tap to reveal the twist",
+        label = "Reveal the twist",
         body = signal.twist,
-        accent = colors.indigo,
         maxLines = 5,
         onToggle = { revealed = !revealed },
     )
 }
 
-/** Dots + the current slide's name, so it's always clear where you are. */
+/** Small dots + current slide name. */
 @Composable
-private fun SlideIndicator(current: Int, accent: Color) {
-    val colors = GapTheme.colors
+private fun SlideIndicator(current: Int) {
+    val c = GapTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SLIDE_NAMES.indices.forEach { i ->
             Box(
                 Modifier
                     .padding(end = 5.dp)
-                    .size(width = if (i == current) 18.dp else 6.dp, height = 6.dp)
-                    .background(if (i == current) accent else colors.border, RoundedCornerShape(3.dp))
+                    .size(6.dp)
+                    .background(if (i == current) c.text else c.border, CircleShape)
             )
         }
         Spacer(Modifier.width(6.dp))
         Text(
             SLIDE_NAMES[current.coerceIn(0, SLIDE_NAMES.lastIndex)],
-            color = colors.textMuted,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            color = c.textMuted,
+            fontSize = 13.sp,
         )
         Spacer(Modifier.weight(1f))
         Text(
-            if (current < SLIDE_NAMES.lastIndex) "swipe ← · tap to read" else "tap to read more",
-            color = colors.textMuted,
-            fontSize = 12.sp,
+            if (current < SLIDE_NAMES.lastIndex) "Swipe for more" else "Tap to read",
+            color = c.textMuted,
+            fontSize = 13.sp,
         )
     }
 }
 
-/**
- * Picture header shared by the card and the detail page. Shows the source's image when it has one;
- * otherwise a colour gradient with a big category symbol. Pills sit on a dark scrim at the bottom.
- */
+/** Quiet stats row, like the counts under a post. */
 @Composable
-fun SignalHeader(signal: Signal, modifier: Modifier = Modifier) {
-    val colors = GapTheme.colors
-    val accent = colors.accentFor(signal.category)
-    Box(
-        modifier = modifier.background(
-            Brush.linearGradient(listOf(accent.copy(alpha = 0.45f), colors.cardRaised, colors.card))
-        ),
+fun MetricsRow(signal: Signal) {
+    val c = GapTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            categorySymbol(signal.category),
-            fontSize = 56.sp,
-            color = accent,
-            modifier = Modifier.align(Alignment.Center),
-        )
-        if (signal.imageUrl != null) {
-            AsyncImage(
-                model = signal.imageUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
-        }
-        // Bottom scrim so pills stay readable on any photo.
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, colors.card.copy(alpha = 0.85f))))
-        )
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Pill(signal.category.label, accent)
-            signal.fundingTag?.let { Pill(it, colors.amber) }
-            signal.sector?.let { Pill(it, colors.text) }
-            if (signal.aiEnriched) Pill("✨ AI", colors.indigo)
+        Metric("⚡", signal.velocity, "momentum")
+        Metric("✦", signal.novelty, "novelty")
+        Metric("◎", signal.gapScore, "gap")
+        Spacer(Modifier.weight(1f))
+        statusText(signal.status)?.let {
+            Text(it, color = if (signal.status == SignalStatus.SKIPPED) c.textMuted else c.success, fontSize = 13.sp)
         }
     }
 }
 
-private fun categorySymbol(category: Category): String = when (category) {
-    Category.QUANTUM_AI -> "⚛"
-    Category.AI_CODE -> "⌨"
-    Category.CUSTOMER_AI -> "💬"
-    Category.DEFENSE_AI -> "🛡"
-    Category.MARKET -> "💰"
-    Category.PATENT -> "📜"
-    Category.FORUM -> "🗣"
-    Category.STARTUP_GAP -> "🧩"
+@Composable
+private fun Metric(icon: String, value: Int, label: String) {
+    val c = GapTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("$icon ", color = c.textMuted, fontSize = 13.sp)
+        Text("$value", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(" $label", color = c.textMuted, fontSize = 13.sp)
+    }
 }
 
-/** Occasional card in the feed that mashes two saved gaps together. */
+/** Occasional card that mashes two saved gaps together. */
 @Composable
 fun RemixCardView(
     remix: Remix,
@@ -328,58 +339,65 @@ fun RemixCardView(
     onSave: () -> Unit,
     onCopyPrompt: () -> Unit,
 ) {
-    val colors = GapTheme.colors
-    val scannable = GapTheme.reading == ReadingMode.SCANNABLE
+    val c = GapTheme.colors
+    val comfy = GapTheme.reading == ReadingMode.SCANNABLE
     var revealed by rememberSaveable(remix.a.id, remix.b.id) { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .clip(CardShape)
-            .background(colors.card)
-            .border(1.5.dp, colors.indigo.copy(alpha = 0.6f), CardShape)
-            .padding(if (scannable) 22.dp else 16.dp),
+            .background(c.surface)
+            .border(1.dp, c.border, CardShape)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Pill("🔀 2-GAP MASHUP", colors.indigo)
-        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar("⇄", c.warning)
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text("Gap mashup", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("From two gaps in your vault", color = c.textMuted, fontSize = 13.sp)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
         Text(
             remix.title,
-            color = colors.text,
-            fontSize = if (scannable) 26.sp else 21.sp,
-            lineHeight = if (scannable) 32.sp else 26.sp,
+            color = c.text,
+            fontSize = if (comfy) 21.sp else 18.sp,
+            lineHeight = if (comfy) 27.sp else 23.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(12.dp))
-        Text(remix.pitch, color = colors.textMuted, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(12.dp))
-        GapLine("A", remix.a.title, colors.amber)
-        GapLine("B", remix.b.title, colors.amber)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(remix.pitch, color = c.text, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(14.dp))
+        GapLine("A", remix.a.title)
+        GapLine("B", remix.b.title)
+        Spacer(Modifier.height(14.dp))
         TwistReveal(
             revealed = revealed,
-            label = "Tap to see the AI prompt",
+            label = "Show the AI prompt",
             body = remix.prompt,
-            accent = colors.indigo,
             maxLines = 9,
             onToggle = { revealed = !revealed },
         )
-        if (revealed) LinkText("COPY PROMPT", colors.indigo, onCopyPrompt)
+        if (revealed) LinkText("Copy prompt", c.accent, onCopyPrompt)
         Spacer(Modifier.weight(1f))
-        val h = if (scannable) 60 else 54
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            BigActionButton("SKIP", colors.cardRaised, colors.textMuted, Modifier.weight(1f), h, onClick = onSkip)
-            BigActionButton("SAVE MASHUP", colors.indigo, colors.onAccent, Modifier.weight(2f), h, onClick = onSave)
+        val h = if (comfy) 48 else 44
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            PillButton("Skip", ButtonKind.Ghost, Modifier.weight(1f), h, onClick = onSkip)
+            PillButton("Save mashup", ButtonKind.Primary, Modifier.weight(2f), h, onClick = onSave)
         }
     }
 }
 
 @Composable
-private fun GapLine(label: String, text: String, color: Color) {
-    Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.Top) {
-        Text("$label ", color = color, fontWeight = FontWeight.Black, fontSize = 14.sp)
-        Text(text, color = GapTheme.colors.textMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun GapLine(label: String, text: String) {
+    val c = GapTheme.colors
+    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+        Text("$label  ", color = c.textMuted, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(text, color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -389,34 +407,33 @@ fun TwistReveal(
     revealed: Boolean,
     label: String,
     body: String,
-    accent: Color,
     maxLines: Int = 3,
     onToggle: () -> Unit,
 ) {
-    val colors = GapTheme.colors
-    val shape = RoundedCornerShape(16.dp)
+    val c = GapTheme.colors
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (revealed) accent.copy(alpha = 0.12f) else colors.cardRaised)
-            .border(1.dp, accent.copy(alpha = if (revealed) 0.5f else 0.25f), shape)
+            .background(c.raised)
+            .border(1.dp, c.border, shape)
             .clickable(onClick = onToggle)
             .defaultMinSize(minHeight = 48.dp)
             .animateContentSize()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 13.dp),
     ) {
         if (revealed) {
-            Text(body, color = colors.text, fontSize = 15.sp, lineHeight = 21.sp, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+            Text(body, color = c.text, fontSize = 15.sp, lineHeight = 21.sp, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         } else {
-            Text("✦ $label", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(label, color = c.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
 
 fun statusText(status: SignalStatus): String? = when (status) {
     SignalStatus.NEW -> null
-    SignalStatus.SKIPPED -> "skipped"
-    SignalStatus.GAPPED -> "✓ in vault"
-    SignalStatus.PREDICTED -> "✓ bet logged"
+    SignalStatus.SKIPPED -> "Skipped"
+    SignalStatus.GAPPED -> "✓ Saved"
+    SignalStatus.PREDICTED -> "✓ Predicted"
 }
