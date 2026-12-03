@@ -209,8 +209,12 @@ fun FeedScreen(
 
     // Full-screen "read more" page on top of the feed.
     if (openSignal != null) {
+        LaunchedEffect(openSignal.id) {
+            if (state.aiOn) vm.onIntent(FeedIntent.DetailOpened(openSignal))
+        }
         SignalDetail(
             signal = openSignal,
+            aiWriting = state.aiOn && !openSignal.aiEnriched,
             onClose = { openId = null },
             onReadFull = { runCatching { uriHandler.openUri(openSignal.url) } },
             onSkip = {

@@ -66,6 +66,8 @@ data class FeedState(
     /** For the sync/cache badge. */
     val online: Boolean = true,
     val lastSuccessAt: Long = 0L,
+    /** AI mode on (a Groq key is set). */
+    val aiOn: Boolean = false,
     val predictDraft: PredictDraft? = null,
     val noteDraft: NoteDraft? = null,
 )
@@ -87,6 +89,8 @@ sealed interface FeedIntent {
     data object Refresh : FeedIntent
     data object ShowNew : FeedIntent
     data class PageSettled(val page: Int) : FeedIntent
+    /** Detail page opened: ask the AI to rewrite this card now if it hasn't yet. */
+    data class DetailOpened(val signal: Signal) : FeedIntent
 }
 
 sealed interface FeedEffect {
@@ -158,7 +162,9 @@ class FeedViewModel(
             signals.syncStatus,
             predictDraft,
             noteDraft,
-            combine(signals.lastSuccessAt, network.online) { last, online -> last to online },
+            combine(signals.lastSuccessAt, network.online, prefs.groqApiKey) { last, online, key ->
+                Triple(last, online, key.isNotBlank())
+            },
         ) { base, sync, pd, nd, cache ->
             base.copy(
                 sync = sync,
@@ -166,6 +172,7 @@ class FeedViewModel(
                 noteDraft = nd,
                 lastSuccessAt = cache.first,
                 online = cache.second,
+                aiOn = cache.third,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FeedState())
 
@@ -266,6 +273,10 @@ class FeedViewModel(
             FeedIntent.ShowNew -> viewModelScope.launch {
                 applyNewCutoff()
                 _effects.send(FeedEffect.ScrollToTop)
+            }
+
+            is FeedIntent.DetailOpened -> {
+                if (!intent.signal.aiEnriched) appScope.launch { signals.enrichOne(intent.signal.id) }
             }
 
             is FeedIntent.PageSettled -> {

@@ -45,7 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.rememberCoroutineScope
 import com.gappulse.app.AppContainer
+import com.gappulse.app.data.ai.GroqEnricher
+import kotlinx.coroutines.launch
 import com.gappulse.app.domain.model.ContrastMode
 import com.gappulse.app.domain.model.ReadingMode
 import com.gappulse.app.ui.components.SectionLabel
@@ -148,6 +151,13 @@ private fun SettingsDialog(
     var alexKey by remember { mutableStateOf(savedAlexKey) }
     val healthVersion by container.signalRepository.healthVersion.collectAsStateWithLifecycle()
     val health = remember(healthVersion) { container.signalRepository.sourceHealth() }
+    val savedGroqKey by container.prefs.groqApiKey.collectAsStateWithLifecycle()
+    val savedGroqModel by container.prefs.groqModel.collectAsStateWithLifecycle()
+    var groqKey by remember { mutableStateOf(savedGroqKey) }
+    var groqModel by remember { mutableStateOf(savedGroqModel) }
+    var aiTestResult by remember { mutableStateOf<String?>(null) }
+    var aiTesting by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -184,6 +194,60 @@ private fun SettingsDialog(
                     "SCANNABLE: big type, lead anchors, more air. COMPACT: denser cards with tags.",
                     color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
                 )
+                Spacer(Modifier.height(16.dp))
+                SectionLabel("AI SUMMARIES · GROQ (FREE)")
+                Text(
+                    "Paste a free key from console.groq.com → API Keys. The AI rewrites the best new cards " +
+                        "(summary, gap, startup angle, twist). Without a key, the offline rules are used.",
+                    color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                )
+                OutlinedTextField(
+                    value = groqKey,
+                    onValueChange = { groqKey = it.trim(); aiTestResult = null },
+                    singleLine = true,
+                    label = { Text("Groq API key (gsk_…)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    colors = gapFieldColors(colors.indigo),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = groqModel,
+                    onValueChange = { groqModel = it.trim() },
+                    singleLine = true,
+                    label = { Text("Model (optional)") },
+                    placeholder = { Text(GroqEnricher.DEFAULT_MODELS.first()) },
+                    colors = gapFieldColors(colors.indigo),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        enabled = groqKey.isNotBlank() && !aiTesting,
+                        onClick = {
+                            container.prefs.setGroq(groqKey, groqModel)
+                            aiTesting = true
+                            aiTestResult = "Testing…"
+                            scope.launch {
+                                aiTestResult = container.signalRepository.testAi()
+                                aiTesting = false
+                            }
+                        },
+                    ) { Text("SAVE & TEST", color = colors.indigo, fontWeight = FontWeight.Bold) }
+                    if (savedGroqKey.isNotBlank()) {
+                        TextButton(onClick = {
+                            groqKey = ""
+                            container.prefs.setGroq("", groqModel)
+                            aiTestResult = "AI mode off"
+                        }) { Text("REMOVE", color = colors.textMuted) }
+                    }
+                }
+                aiTestResult?.let {
+                    Text(
+                        it,
+                        color = if (it.startsWith("✗")) colors.coral else colors.teal,
+                        fontSize = 12.sp,
+                    )
+                }
                 Spacer(Modifier.height(16.dp))
                 SectionLabel("PATENTS (OPTIONAL)")
                 Spacer(Modifier.height(6.dp))
@@ -231,6 +295,7 @@ private fun SettingsDialog(
             TextButton(onClick = {
                 if (key != savedKey) container.prefs.setPatentsApiKey(key)
                 if (alexKey != savedAlexKey) container.prefs.setOpenAlexApiKey(alexKey)
+                if (groqKey != savedGroqKey || groqModel != savedGroqModel) container.prefs.setGroq(groqKey, groqModel)
                 onDismiss()
             }) { Text("DONE", color = colors.teal, fontWeight = FontWeight.Bold) }
         },

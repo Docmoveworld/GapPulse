@@ -50,6 +50,8 @@ data class SignalEntity(
     val simhash: Long,
     val status: String = SignalStatus.NEW.name,
     val actedAt: Long? = null,
+    /** True once Groq AI has rewritten summary / gap / angle / twist. */
+    @ColumnInfo(defaultValue = "0") val aiEnriched: Boolean = false,
 )
 
 /** Saved gaps and saved 2-gap mashups. [signalId] is unique so saving twice is a no-op. */
@@ -119,6 +121,7 @@ fun SignalEntity.toDomain() = Signal(
     score = score,
     publishedAt = publishedAt,
     status = safeEnum(status, SignalStatus.NEW),
+    aiEnriched = aiEnriched,
 )
 
 fun ScoredSignal.toEntity(fetchedAt: Long) = SignalEntity(

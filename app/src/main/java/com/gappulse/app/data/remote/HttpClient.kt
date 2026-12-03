@@ -19,13 +19,15 @@ class HttpException(
     val retryAfterMs: Long?,
     /** 429, or 403 with X-RateLimit-Remaining: 0. The source should pause. */
     val rateLimited: Boolean = false,
-) : IOException("HTTP $code") {
+    /** First few KB of the error response, for diagnosis (e.g. "model not found"). */
+    val errorBody: String? = null,
+) : IOException("HTTP $code" + (errorBody?.let { ": " + it.take(200) } ?: "")) {
     /** 401/403 that isn't a rate limit: missing/invalid key or the endpoint blocks us. */
     val restricted: Boolean get() = !rateLimited && (code == 401 || code == 403)
 }
 
 /**
- * Zero-dependency HTTP GET with:
+ * Zero-dependency HTTP GET/POST with:
  *  - per-host politeness gate (arXiv asks for >= 3 s between calls)
  *  - exponential backoff + jitter on IO errors, 5xx and 429
  *  - Retry-After / X-RateLimit-Reset support (GitHub, HN)
@@ -45,9 +47,17 @@ class HttpClient(
         "search.patentsview.org" to 1_500L, // 45 requests/minute per key
         "api.openalex.org" to 1_000L,
         "hn.algolia.com" to 500L,
+        "api.groq.com" to 2_500L, // keeps AI batches well under the free per-minute token limit
     )
 
     suspend fun get(url: String, headers: Map<String, String> = emptyMap()): String =
+        request("GET", url, headers, null)
+
+    /** JSON POST (used for the AI API). Same backoff and rate-limit handling as GET. */
+    suspend fun postJson(url: String, json: String, headers: Map<String, String> = emptyMap()): String =
+        request("POST", url, headers + ("Content-Type" to "application/json"), json)
+
+    private suspend fun request(method: String, url: String, headers: Map<String, String>, body: String?): String =
         withContext(Dispatchers.IO) {
             val host = URL(url).host
             var attempt = 0
@@ -55,7 +65,7 @@ class HttpClient(
             while (attempt < maxAttempts) {
                 try {
                     politeWait(host)
-                    return@withContext execute(url, headers)
+                    return@withContext execute(method, url, headers, body)
                 } catch (e: HttpException) {
                     lastError = e
                     if (!e.retryable) throw e
@@ -88,14 +98,20 @@ class HttpClient(
     private fun backoffMs(attempt: Int): Long =
         (BASE_BACKOFF_MS shl attempt) + Random.nextLong(0, 400)
 
-    private fun execute(url: String, headers: Map<String, String>): String {
+    private fun execute(method: String, url: String, headers: Map<String, String>, body: String?): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 15_000
-            conn.readTimeout = 20_000
-            conn.requestMethod = "GET"
+            conn.readTimeout = if (body != null) 60_000 else 20_000
+            conn.requestMethod = method
             conn.setRequestProperty("User-Agent", userAgent)
             headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+            if (body != null) {
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                conn.doOutput = true
+                conn.setFixedLengthStreamingMode(bytes.size)
+                conn.outputStream.use { it.write(bytes) }
+            }
 
             val code = conn.responseCode
             if (code in 200..299) {
@@ -108,11 +124,15 @@ class HttpClient(
                 ?.let { it * 1000 - System.currentTimeMillis() }
                 ?.coerceAtLeast(0)
             val rateLimited = code == 429 || (code == 403 && remaining == 0)
+            val errorBody = runCatching {
+                conn.errorStream?.use { String(it.readBytes().take(4096).toByteArray(), Charsets.UTF_8) }
+            }.getOrNull()
             throw HttpException(
                 code = code,
                 retryable = rateLimited || code >= 500,
                 retryAfterMs = retryAfter ?: if (rateLimited) resetIn else null,
                 rateLimited = rateLimited,
+                errorBody = errorBody,
             )
         } finally {
             conn.disconnect()

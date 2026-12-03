@@ -304,6 +304,7 @@ fun SignalHeader(signal: Signal, modifier: Modifier = Modifier) {
             Pill(signal.category.label, accent)
             signal.fundingTag?.let { Pill(it, colors.amber) }
             signal.sector?.let { Pill(it, colors.text) }
+            if (signal.aiEnriched) Pill("✨ AI", colors.indigo)
         }
     }
 }

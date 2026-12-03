@@ -45,6 +45,7 @@ import com.gappulse.app.ui.theme.accentFor
 @Composable
 fun SignalDetail(
     signal: Signal,
+    aiWriting: Boolean,
     onClose: () -> Unit,
     onReadFull: () -> Unit,
     onSkip: () -> Unit,
@@ -92,6 +93,7 @@ fun SignalDetail(
                             sourceLabel(signal.source),
                             ageLabel(signal.publishedAt),
                             statusText(signal.status),
+                            if (signal.aiEnriched) "✨ AI-written" else null,
                         ).joinToString(" · "),
                         color = colors.textMuted,
                         fontSize = 13.sp,
@@ -106,14 +108,42 @@ fun SignalDetail(
                         Pill("gap ${signal.gapScore}", if (signal.gapScore >= 70) colors.coral else colors.amber)
                     }
 
-                    Section(
-                        title = "THE STORY",
-                        color = accent,
-                        text = signal.body.ifBlank { signal.summary }.ifBlank { signal.gapClue },
-                        textColor = colors.text,
-                        size = bodySize.value,
-                        line = bodyLine.value,
-                    )
+                    if (aiWriting) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "✨ AI is writing a better summary… (a few seconds)",
+                            color = colors.indigo,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (signal.aiEnriched) {
+                        Section(
+                            title = "THE STORY · AI SUMMARY",
+                            color = accent,
+                            text = signal.summary,
+                            textColor = colors.text,
+                            size = bodySize.value,
+                            line = bodyLine.value,
+                        )
+                        Section(
+                            title = "FROM THE SOURCE",
+                            color = colors.textMuted,
+                            text = signal.body,
+                            textColor = colors.text.copy(alpha = 0.85f),
+                            size = bodySize.value,
+                            line = bodyLine.value,
+                        )
+                    } else {
+                        Section(
+                            title = "THE STORY",
+                            color = accent,
+                            text = signal.body.ifBlank { signal.summary }.ifBlank { signal.gapClue },
+                            textColor = colors.text,
+                            size = bodySize.value,
+                            line = bodyLine.value,
+                        )
+                    }
                     Section(
                         title = if (signal.gapScore >= 70) "THE GAP · URGENT BOTTLENECK" else "THE GAP",
                         color = if (signal.gapScore >= 70) colors.coral else colors.amber,

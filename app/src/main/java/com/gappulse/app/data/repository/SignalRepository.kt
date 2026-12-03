@@ -1,5 +1,6 @@
 package com.gappulse.app.data.repository
 
+import com.gappulse.app.data.ai.GroqEnricher
 import com.gappulse.app.data.fixtures.SampleSignals
 import com.gappulse.app.data.local.SignalDao
 import com.gappulse.app.data.local.SignalEntity
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Owns ingestion. Room is the single source of truth: the network only ever writes into it.
@@ -47,7 +49,9 @@ class SignalRepository(
     private val engine: ScoringEngine,
     private val prefs: UserPrefs,
     private val health: SourceHealthStore,
+    private val enricher: GroqEnricher,
 ) {
+    private val aiLock = Mutex()
     private val syncLock = Mutex()
     private val _syncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Idle(prefs.lastSyncAt))
     val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
@@ -58,7 +62,79 @@ class SignalRepository(
 
     val healthVersion: StateFlow<Int> get() = health.version
 
-    fun sourceHealth(): List<SourceHealth> = sources.map { health.get(it.name, it.isEnabled()) }
+    fun sourceHealth(): List<SourceHealth> =
+        sources.map { health.get(it.name, it.isEnabled()) } + health.get(AI_NAME, enricher.isConfigured())
+
+    // ---------------------------------------------------------------- AI mode (Groq)
+
+    /** Rewrites the best unseen cards with the AI. No-op without a key or while AI is paused. */
+    suspend fun enrichPending(max: Int = AI_PER_SYNC): Int {
+        if (!enricher.isConfigured() || health.isPaused(AI_NAME)) return 0
+        return aiLock.withLock { enrichAndStore(dao.pendingAi(max)) }
+    }
+
+    /** Rewrites one card right away (when you open its detail page). */
+    suspend fun enrichOne(id: String): Boolean {
+        if (!enricher.isConfigured() || health.isPaused(AI_NAME)) return false
+        return aiLock.withLock {
+            val row = dao.byId(id) ?: return@withLock false
+            if (row.aiEnriched) true else enrichAndStore(listOf(row)) > 0
+        }
+    }
+
+    /** Settings "TEST" button: checks the key, clears any pause, then rewrites a first batch. */
+    suspend fun testAi(): String = try {
+        health.resetPause(AI_NAME)
+        val reply = enricher.test()
+        health.recordSuccess(AI_NAME)
+        val done = enrichPending()
+        "✓ Working · $reply" + if (done > 0) " · $done cards rewritten" else ""
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: HttpException) {
+        when {
+            e.code == 401 || e.code == 403 -> "✗ Key rejected (HTTP ${e.code}). Copy it again from console.groq.com."
+            e.rateLimited -> "✗ Groq free limit reached. Try again later."
+            else -> "✗ ${e.message ?: "Request failed"}"
+        }
+    } catch (e: Exception) {
+        "✗ ${e.message ?: e.javaClass.simpleName}"
+    }
+
+    private suspend fun enrichAndStore(items: List<SignalEntity>): Int {
+        if (items.isEmpty()) return 0
+        health.recordAttempt(AI_NAME)
+        return try {
+            val byId = items.associateBy { it.id }
+            val results = enricher.enrich(items)
+            for ((id, e) in results) {
+                val old = byId[id] ?: continue
+                dao.applyAi(
+                    id = id,
+                    summary = e.summary,
+                    gap = e.gap,
+                    angle = e.angle.ifBlank { old.hypothesis },
+                    twist = e.twist.ifBlank { old.twist },
+                )
+            }
+            health.recordSuccess(AI_NAME)
+            AppLog.i("ai_enriched", "asked" to items.size, "done" to results.size)
+            results.size
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val http = e as? HttpException
+            val pauseMs = health.recordFailure(
+                name = AI_NAME,
+                error = e.message ?: e.javaClass.simpleName,
+                rateLimited = http?.rateLimited == true,
+                restricted = http?.restricted == true,
+                retryAfterMs = http?.retryAfterMs,
+            )
+            AppLog.w("ai_failed", e, "pausedForMs" to pauseMs)
+            0
+        }
+    }
 
     fun resumeSource(name: String) = health.resetPause(name)
 
@@ -119,6 +195,8 @@ class SignalRepository(
             val failed = results.filter { it.second == null }.map { it.first }
             val newCount = ingest(results.mapNotNull { it.second }.flatten())
             prune()
+            // AI mode: rewrite the best new cards (bounded, so the free daily limit lasts all day).
+            enrichPending()
 
             val done = System.currentTimeMillis()
             val outcome = SyncOutcome(
@@ -216,5 +294,8 @@ class SignalRepository(
         private const val DAY_MS = 86_400_000L
         const val STALE_AFTER_MS = 4 * 60 * 60 * 1000L
         const val MANUAL_COOLDOWN_MS = 30 * 60 * 1000L
+        const val AI_NAME = "Groq AI"
+        /** Cards rewritten per sync. 4 syncs/day x 18 = ~72 cards in ~12 requests. */
+        const val AI_PER_SYNC = 18
     }
 }

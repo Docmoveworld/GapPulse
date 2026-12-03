@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 /** Single source of truth. The UI only ever reads from here; network writes into it. */
 @Database(
     entities = [SignalEntity::class, GapEntity::class, PredictionEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class GapPulseDatabase : RoomDatabase() {
@@ -28,9 +28,16 @@ abstract class GapPulseDatabase : RoomDatabase() {
             }
         }
 
+        /** v3: flag for cards rewritten by the AI. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE signals ADD COLUMN aiEnriched INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): GapPulseDatabase =
             Room.databaseBuilder(context, GapPulseDatabase::class.java, "gappulse.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

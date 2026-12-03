@@ -143,6 +143,8 @@ data class Signal(
     val score: Int,
     val publishedAt: Long,
     val status: SignalStatus,
+    /** Written by the AI (Groq) rather than the offline rules. */
+    val aiEnriched: Boolean = false,
 )
 
 data class Gap(

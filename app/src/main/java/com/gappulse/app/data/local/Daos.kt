@@ -57,6 +57,22 @@ interface SignalDao {
     )
     suspend fun updateMetrics(id: String, engagement: Int, velocity: Int)
 
+    /** Best unseen cards that the AI hasn't rewritten yet. */
+    @Query("SELECT * FROM signals WHERE aiEnriched = 0 AND status = 'NEW' ORDER BY score DESC LIMIT :limit")
+    suspend fun pendingAi(limit: Int): List<SignalEntity>
+
+    @Query("SELECT * FROM signals WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): SignalEntity?
+
+    @Query(
+        """
+        UPDATE signals
+        SET summary = :summary, gapClue = :gap, hypothesis = :angle, twist = :twist, aiEnriched = 1
+        WHERE id = :id
+        """
+    )
+    suspend fun applyAi(id: String, summary: String, gap: String, angle: String, twist: String)
+
     @Query("UPDATE signals SET status = :status, actedAt = :at WHERE id = :id")
     suspend fun setStatus(id: String, status: String, at: Long)
 

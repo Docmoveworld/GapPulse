@@ -1,6 +1,7 @@
 package com.gappulse.app
 
 import android.content.Context
+import com.gappulse.app.data.ai.GroqEnricher
 import com.gappulse.app.data.export.Exporter
 import com.gappulse.app.data.local.GapPulseDatabase
 import com.gappulse.app.data.local.SourceHealthStore
@@ -37,6 +38,7 @@ class AppContainer(context: Context) {
         engine = ScoringEngine(),
         prefs = prefs,
         health = health,
+        enricher = GroqEnricher(http, prefs),
     )
     val vaultRepository = VaultRepository(db.gapDao())
     val ledgerRepository = LedgerRepository(db.predictionDao())

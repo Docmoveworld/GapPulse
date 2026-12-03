@@ -35,6 +35,22 @@ class UserPrefs(context: Context) {
         _openAlexKey.value = clean
     }
 
+    private val _groqKey = MutableStateFlow(prefs.getString(KEY_GROQ, "").orEmpty())
+    /** Free Groq API key. Empty = AI mode off, the offline rules are used. */
+    val groqApiKey: StateFlow<String> = _groqKey.asStateFlow()
+
+    private val _groqModel = MutableStateFlow(prefs.getString(KEY_GROQ_MODEL, "").orEmpty())
+    /** Optional model override. Empty = the app's default with automatic fallbacks. */
+    val groqModel: StateFlow<String> = _groqModel.asStateFlow()
+
+    fun setGroq(key: String, model: String) {
+        val k = key.trim()
+        val m = model.trim()
+        prefs.edit().putString(KEY_GROQ, k).putString(KEY_GROQ_MODEL, m).apply()
+        _groqKey.value = k
+        _groqModel.value = m
+    }
+
     /** Last sync where at least one source succeeded. */
     var lastSyncAt: Long
         get() = prefs.getLong(KEY_LAST_SYNC, 0L)
@@ -81,5 +97,7 @@ class UserPrefs(context: Context) {
         const val KEY_BEST_COMBO = "best_combo"
         const val KEY_PATENTS = "patentsview_api_key"
         const val KEY_OPENALEX = "openalex_api_key"
+        const val KEY_GROQ = "groq_api_key"
+        const val KEY_GROQ_MODEL = "groq_model"
     }
 }
