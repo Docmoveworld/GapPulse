@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="gp_background">#111318</color>
+    <color name="gp_teal">#2DD4BF</color>
+
+    <!-- Window theme only; all real styling happens in Compose (ui/theme). -->
+    <style name="Theme.GapPulse" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/gp_background</item>
+        <item name="android:colorAccent">@color/gp_teal</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
