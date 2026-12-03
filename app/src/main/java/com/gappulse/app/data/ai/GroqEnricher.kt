@@ -47,7 +47,7 @@ class GroqEnricher(
         val reply = chat(
             "Reply with exactly: OK",
             "Say OK.",
-            maxTokens = 5,
+            maxTokens = 50,
             json = false,
         )
         return "${lastModelUsed ?: "?"} replied: ${TextUtils.clip(reply, 40)}"
@@ -55,6 +55,9 @@ class GroqEnricher(
 
     @Volatile
     private var lastModelUsed: String? = null
+
+    private fun isReasoningModel(model: String): Boolean =
+        model.startsWith("openai/gpt-oss") || "qwen3" in model || "deepseek-r1" in model
 
     private fun candidateModels(): List<String> =
         (listOf(prefs.groqModel.value.trim()) + DEFAULT_MODELS).filter { it.isNotBlank() }.distinct()
@@ -72,10 +75,12 @@ class GroqEnricher(
             while (attempt < 2) {
                 attempt++
                 try {
+                    val thinking = isReasoningModel(model)
                     val body = JSONObject()
                         .put("model", model)
                         .put("temperature", 0.3)
-                        .put("max_tokens", maxTokens)
+                        // Reasoning models spend tokens "thinking" before answering: give them headroom.
+                        .put("max_completion_tokens", if (thinking) maxTokens + REASONING_HEADROOM else maxTokens)
                         .put(
                             "messages",
                             JSONArray()
@@ -83,6 +88,11 @@ class GroqEnricher(
                                 .put(JSONObject().put("role", "user").put("content", user)),
                         )
                     if (useJsonMode) body.put("response_format", JSONObject().put("type", "json_object"))
+                    if (model.startsWith("openai/gpt-oss")) {
+                        // Keep thinking short and out of the reply (Groq's gpt-oss controls).
+                        body.put("reasoning_effort", "low")
+                        body.put("include_reasoning", false)
+                    }
 
                     val response = http.postJson(
                         url = ENDPOINT,
@@ -93,7 +103,12 @@ class GroqEnricher(
                         .optJSONArray("choices")?.optJSONObject(0)
                         ?.optJSONObject("message")?.optString("content", "")
                         .orEmpty()
-                    if (text.isBlank()) throw IllegalStateException("Empty reply from $model")
+                    if (text.isBlank()) {
+                        // Usually a reasoning model that ran out of tokens: try the next model.
+                        lastError = IllegalStateException("Empty reply from $model")
+                        AppLog.w("ai_empty_reply", null, "model" to model)
+                        continue@modelLoop
+                    }
                     lastModelUsed = model
                     return text
                 } catch (e: HttpException) {
@@ -162,6 +177,8 @@ class GroqEnricher(
 
         const val ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
         const val BATCH_SIZE = 6
+        /** Extra completion tokens for models that reason before answering. */
+        const val REASONING_HEADROOM = 1500
 
         /** Tried in order (after any model set in Settings). Production models on Groq as of Dec 2026. */
         val DEFAULT_MODELS = listOf(
